@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "panel": {
+      "command": "py",
+      "args": [
+        "-3",
+        "-X",
+        "utf8",
+        "-I",
+        "-S",
+        "-B",
+        "${PLUGIN_ROOT}/bridge.py"
+      ]
+    }
+  }
+}

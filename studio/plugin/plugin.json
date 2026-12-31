@@ -1,0 +1,7 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "quadbody-studio",
+  "displayName": "QuadBody Studio",
+  "version": "1.0.0",
+  "description": "在 Antigravity 侧栏直接运行完整版 QuadBody Studio 多智能体操控台：建单、需求解析与首脑初判、实时审批、验收返工、删除与额度管理。"
+}

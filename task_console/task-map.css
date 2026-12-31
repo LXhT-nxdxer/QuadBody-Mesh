@@ -1,0 +1,700 @@
+/* Claude 定稿：两行卡片，左入右出；只在导图里使用这套色彩，不影响 Git 轨迹。 */
+.mapCanvas {
+  --mapFloor: #f7f8fa;
+  --dots: #dbe0e8;
+  --wire: #b8c3d1;
+  --warnWire: #d97706;
+  --panel-glass: rgb(255 255 255/0.96);
+  --card-border: #dce2eb;
+  --mapShadow: 0 1px 2px rgb(22 34 54/0.065), 0 3px 7px rgb(22 34 54/0.035);
+}
+:root[data-theme='dark'] .mapCanvas {
+  --mapFloor: #0f1115;
+  --dots: #272d37;
+  --wire: #3a4556;
+  --warnWire: #ed983c;
+  --panel-glass: rgb(28 35 51/0.97);
+  --card-border: #374052;
+  --mapShadow: 0 2px 5px rgb(0 0 0/0.26);
+}
+.mapCanvas .blue {
+  --actor: #3b82f6;
+}
+.mapCanvas .green {
+  --actor: #10b981;
+}
+.mapCanvas .violet {
+  --actor: #8b5cf6;
+}
+.mapCanvas .coral {
+  --actor: #f97316;
+}
+:root[data-theme='dark'] .mapCanvas .blue {
+  --actor: #60a5fa;
+}
+:root[data-theme='dark'] .mapCanvas .green {
+  --actor: #34d399;
+}
+:root[data-theme='dark'] .mapCanvas .violet {
+  --actor: #a78bfa;
+}
+:root[data-theme='dark'] .mapCanvas .coral {
+  --actor: #fb923c;
+}
+.mapSpace {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background-color: var(--mapFloor);
+  background-position: 50% 50%;
+  background-image: radial-gradient(circle, var(--dots) 0.85px, transparent 1px);
+  background-size: 16px 16px;
+}
+.world {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: clip;
+  display: flex;
+  cursor: grab;
+  user-select: none;
+  overscroll-behavior: contain;
+  touch-action: none;
+}
+.world.panning,
+.world.panning button {
+  cursor: grabbing;
+}
+.mapPlane {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  width: 0;
+  height: 0;
+}
+.roadBed {
+  position: absolute;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.mapPlane .roads {
+  /* 光头始终可见；不截获返工标签、端口和卡片的点击。 */
+  z-index: 2;
+}
+.mapLine {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: opacity 0.15s;
+}
+.mapLine.low {
+  opacity: 0.3;
+}
+.mapGap {
+  stroke: var(--mapFloor);
+  stroke-width: 5.5px;
+}
+.mapWire {
+  stroke: var(--wire);
+  stroke-width: 2px;
+  transition: stroke 0.26s ease;
+}
+.mapLine.rework .mapWire {
+  stroke: var(--warnWire);
+  stroke-dasharray: 4 4;
+}
+.mapLine.exitHint .mapWire {
+  opacity: 0.6;
+}
+.mapLine.merge .mapWire {
+  stroke: var(--green);
+  opacity: 0.72;
+}
+.mapLine.isLive .mapWire {
+  stroke: color-mix(in srgb, var(--actor) 40%, var(--mapFloor));
+}
+.mapLine.badEdge .mapWire {
+  stroke: var(--red);
+}
+.mapWire.newWire {
+  stroke-dasharray: 1;
+  animation: map-trace 0.3s ease-out both;
+}
+@keyframes map-trace {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.mapHidden *,
+.mapPaused .mapWire,
+.mapPaused .node {
+  animation-play-state: paused !important;
+}
+.mapStill * {
+  transition: none !important;
+  animation: none !important;
+}
+.junction,
+.returnLabel,
+.node {
+  position: absolute;
+  box-shadow: var(--mapShadow);
+}
+.junction {
+  transform: translateY(-50%);
+  border-radius: 26px;
+  line-height: 1.22;
+  letter-spacing: 0;
+  font-size: 12px;
+  height: 32px;
+  gap: 4px;
+  padding: 0 4px;
+}
+.junction.start {
+  height: 46px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: #2c3959;
+  color: white;
+  border: 1px solid #253250;
+  box-shadow: 0 3px 9px #1e345a21;
+}
+.junction.start small {
+  font-size: 11px;
+  font-weight: 500;
+  color: #c9d9fc;
+  letter-spacing: 0.25px;
+}
+.junction.start strong {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.junction.start:hover {
+  background: #3e527e;
+}
+:root[data-theme='dark'] .junction.start {
+  border-color: #596b92;
+  background: #263452;
+}
+.junction.end {
+  color: var(--green);
+  background: var(--greenTint);
+  border: 1.5px solid #10b981;
+}
+.junction.waitEnd {
+  color: var(--muted);
+  border: 1.5px dashed color-mix(in srgb, var(--muted) 50%, var(--card-border));
+  box-shadow: none;
+  background: var(--mapFloor);
+}
+.junction.endIssue {
+  color: var(--red);
+  border-color: var(--red);
+}
+.junction.waitEnd:hover {
+  background: var(--paper);
+}
+.returnLabel {
+  z-index: 1;
+  transform: translateY(-50%);
+  height: 18px;
+  font-weight: 600;
+  font-size: 10px;
+  padding: 0 5px;
+  gap: 2px;
+  color: var(--orange);
+  background: var(--orangeTint);
+  border: 1px solid color-mix(in srgb, var(--orange) 25%, var(--paper));
+  border-radius: 5px;
+  box-shadow: none;
+}
+.mapPlane .node {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: stretch;
+  padding: 8px 10px 7px 12px;
+  gap: 3px;
+  background: var(--paper);
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  line-height: 1.3;
+  text-align: left;
+  transition:
+    opacity 0.2s,
+    border-color 0.2s,
+    box-shadow 0.2s,
+    top 0.24s ease-out,
+    left 0.24s ease-out;
+}
+.node:before {
+  content: '';
+  position: absolute;
+  top: 9px;
+  bottom: 9px;
+  left: -1px;
+  border-radius: 3px;
+  width: 3px;
+  background: var(--actor);
+}
+.node .mapTitle,
+.node .mapMeta {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+.node .mapTitle {
+  color: var(--text);
+  line-height: 19px;
+}
+.node .mapTitle strong {
+  font-size: 12.8px;
+  font-weight: 620;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mapActor {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  padding: 0 5px;
+  height: 16px;
+  border-radius: 5px;
+  font:
+    600 11px/1 'Segoe UI',
+    sans-serif;
+  background: color-mix(in srgb, var(--actor) 14%, transparent);
+  color: color-mix(in srgb, var(--actor) 68%, var(--text));
+}
+:root[data-theme='dark'] .mapActor {
+  color: var(--actor);
+}
+.mapPlane .node.planned {
+  opacity: 0.45;
+  border-style: dashed;
+  box-shadow: none;
+  cursor: default;
+}
+.mapMobile {
+  flex: none;
+  display: block;
+  max-width: 100%;
+  padding: 8px 16px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--panel-glass);
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  border-bottom: 1px solid var(--card-border);
+}
+.mapCanvas .legend .mapAgentKey {
+  gap: 9px;
+  padding-left: 12px;
+  border-left: 1px solid var(--card-border);
+}
+.mapAgentKey i {
+  height: 7px;
+  width: 7px;
+  border-radius: 50%;
+  background: var(--actor);
+}
+@media (max-width: 1240px) {
+  .mapCanvas .legend .mapAgentKey {
+    display: none;
+  }
+}
+.node .mapMeta {
+  color: var(--muted);
+  font-size: 10.9px;
+  justify-content: space-between;
+  white-space: nowrap;
+  min-height: 18px;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.node .mapMeta .badge {
+  height: 18px;
+  padding: 1px 5px 1px 3px;
+  border-radius: 5px;
+  font-size: 10.9px;
+  line-height: 16px;
+  gap: 2px;
+  font-weight: 550;
+}
+.mapMeta .mono {
+  font-size: 11.5px;
+  letter-spacing: -0.4px;
+  line-height: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mapMeta .badge svg {
+  width: 12px;
+  height: 12px;
+}
+.node .pin {
+  position: absolute;
+  top: 50%;
+  display: block;
+  width: 5.5px;
+  height: 5.5px;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  background: var(--paper);
+  border: 1.2px solid var(--wire);
+}
+.node .pin.in {
+  left: -2.75px;
+  border-color: var(--actor);
+}
+.node .pin.out {
+  right: -3px;
+}
+.node.sprout {
+  animation: map-sprout 0.24s ease-out;
+}
+@keyframes map-sprout {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+.mapPlane .node.is-RUNNING {
+  background: color-mix(in srgb, var(--actor) 6%, var(--paper));
+  border: 1.5px solid var(--actor);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--actor) 9%, transparent),
+    var(--mapShadow);
+}
+.node.is-RUNNING .pin.in {
+  background: var(--actor);
+}
+.node.is-RUNNING .mapMeta time {
+  color: var(--text);
+  font-weight: 600;
+}
+.mapPlane .node.is-WAITING,
+.mapPlane .node.is-QUEUED {
+  background: var(--mapFloor);
+  box-shadow: none;
+  border: 1.4px dashed color-mix(in srgb, var(--muted) 46%, var(--card-border));
+}
+.node.is-WAITING .mapTitle strong,
+.node.is-QUEUED .mapTitle strong {
+  opacity: 0.6;
+}
+.node.is-WAITING:before,
+.node.is-QUEUED:before {
+  opacity: 0.62;
+}
+.mapPlane .node.is-CANCELLED {
+  box-shadow: none;
+  background: var(--soft);
+  opacity: 0.63;
+}
+.mapPlane .node.is-CHECK_REQUIRED,
+.mapPlane .node.is-FAILED,
+.mapPlane .node.is-INTERRUPTED,
+.mapPlane .node.has-alert {
+  border-color: var(--red);
+  box-shadow: 0 0 0 2px var(--redTint);
+}
+.mapPlane .node.hovered,
+.mapPlane .node:hover {
+  border-color: var(--actor);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--actor) 17%, transparent),
+    0 4px 13px #21395218;
+}
+.mapPlane .node.dimmer {
+  opacity: 0.3;
+}
+.mapPlane.tiny .node {
+  justify-content: center;
+  padding: 6px 9px;
+}
+.tiny .node .mapMeta,
+.node .tinyState,
+.tiny .mapActor {
+  display: none;
+}
+.tiny .node .tinyState {
+  display: block;
+  border-radius: 50%;
+  background: var(--tone);
+  width: 10px;
+  height: 10px;
+  flex: none;
+}
+.tiny .node .mapTitle strong {
+  font-size: 16px;
+}
+.mapHint {
+  position: absolute;
+  z-index: 3;
+  padding: 8px 12px;
+  font-size: 12px;
+  border-radius: 20px;
+  color: var(--text);
+  background: var(--paper);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--mapShadow);
+}
+.mapHint i,
+.actorStack i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--actor);
+  display: inline-block;
+}
+.mapHint.left,
+.mapHint.right {
+  top: 50%;
+  transform: translateY(-50%);
+}
+.mapHint.right {
+  right: 10px;
+}
+.mapHint.left {
+  left: 10px;
+}
+.mapHint.top,
+.mapHint.bottom {
+  left: 50%;
+  transform: translateX(-50%);
+}
+.mapHint.top {
+  top: 10px;
+}
+.mapHint.bottom {
+  bottom: 10px;
+}
+.mapCanvas .rule {
+  border-color: var(--wire);
+}
+.mapCanvas .rule.dash {
+  border-color: var(--warnWire);
+}
+.rule.flow {
+  height: 3px;
+  border: 0;
+  border-radius: 5px;
+  background: linear-gradient(90deg, transparent, #528cfa 82%);
+  position: relative;
+}
+.rule.flow:after {
+  content: '';
+  position: absolute;
+  right: -1px;
+  top: -1px;
+  bottom: -1px;
+  width: 5px;
+  border-radius: 5px;
+  background: #3b82f6;
+}
+.rule.reduced {
+  background: var(--blue);
+  height: 2.5px;
+}
+.rule.reduced:after {
+  left: 70%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  transform: translate(-50%, -50%);
+  background: var(--blue);
+}
+.runningLink:hover {
+  color: var(--blue);
+}
+.actorStack {
+  gap: 2px;
+}
+.mapReplay {
+  margin: 0 auto 13px;
+  padding: 5px 8px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  background: var(--panel-glass);
+  border-radius: 13px;
+  border: 1px solid var(--card-border);
+  box-shadow: 0 3px 12px #1a2c5410;
+  max-width: calc(100% - 20px);
+  min-height: 40px;
+  flex: none;
+}
+.mapReplay .iconBtn,
+.replaySpeed,
+.backSnapshot {
+  height: 28px;
+  color: var(--weak);
+  border-radius: 7px;
+  gap: 2px;
+  font-weight: 550;
+  padding: 0 6px;
+}
+.mapReplay .iconBtn {
+  width: 27px;
+}
+.replaySpeed {
+  min-width: 33px;
+  background: var(--soft);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.backSnapshot:hover,
+.replaySpeed:hover {
+  background: var(--blueTint);
+  color: var(--blue);
+}
+.replayRun {
+  background: #3263db;
+  color: white;
+  min-width: 84px;
+  height: 29px;
+  padding: 0 10px;
+  border-radius: 8px;
+  gap: 5px;
+  font-weight: 600;
+}
+.replayRun:hover {
+  background: #214eb8;
+}
+.mapChapters {
+  display: flex;
+  align-items: center;
+  min-width: 36px;
+  margin: 0 5px;
+}
+.mapChapters button {
+  width: 21px;
+  height: 25px;
+  padding: 0 1.6px;
+  min-width: 5px;
+}
+.mapChapters button i {
+  background: var(--line);
+  border-radius: 5px;
+  height: 5px;
+  width: 100%;
+}
+.mapChapters .chapterPast i {
+  background: #91acf2;
+}
+.mapChapters .chapterNow i,
+.mapChapters button:hover i {
+  background: var(--blue);
+}
+.chapterName {
+  min-width: 92px;
+  white-space: nowrap;
+  color: var(--weak);
+  font-variant-numeric: tabular-nums;
+}
+.motionBtn {
+  gap: 5px;
+}
+.motionBtn.isStatic {
+  color: var(--blue);
+  background: var(--blueTint);
+}
+@media (max-width: 1220px) {
+  .mapCanvas .canvasSummary {
+    gap: 9px;
+  }
+  .mapCanvas .legend {
+    gap: 12px;
+  }
+}
+@media (max-width: 1000px) {
+  .mapCanvas .canvasSummary {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .mapCanvas .legend {
+    gap: 9px;
+  }
+  .mapCanvas .legend span:first-child {
+    display: none;
+  }
+  .mapReplay {
+    margin-bottom: 9px;
+    gap: 2px;
+    padding: 4px;
+    min-height: 37px;
+  }
+  .mapReplay .iconBtn {
+    width: 24px;
+  }
+  .mapReplay .iconBtn svg {
+    width: 14px;
+  }
+  .mapReplay .chapterName {
+    min-width: auto;
+    font-size: 11px;
+  }
+  .mapReplay .backSnapshot span {
+    display: none;
+  }
+  .replaySpeed {
+    min-width: 26px;
+    padding: 0 3px;
+  }
+  .replayRun {
+    font-size: 11px;
+    min-width: 61px;
+    gap: 3px;
+    padding: 0 5px;
+  }
+  .mapChapters {
+    margin: 0 3px;
+  }
+  .mapChapters button {
+    width: 10px;
+    padding: 0 0.8px;
+  }
+  .toolbar .motionBtn {
+    padding: 0 4px;
+  }
+}
+@media (max-width: 428px) {
+  .mapReplay {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .mapChapters {
+    flex: 1;
+  }
+  .mapReplay .chapterName {
+    display: none;
+  }
+}
+@media (max-height: 440px) {
+  .mapReplay {
+    margin-bottom: 3px;
+  }
+}

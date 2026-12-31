@@ -1,0 +1,68 @@
+/* 流光任务树 SVG 流光组件样式，所有类名与关键帧均以 qbflow- 前缀隔离 */
+
+.qbflow-root {
+  pointer-events: none;
+}
+
+.qbflow-fading {
+  animation: qbflow-fade-out 300ms linear forwards;
+}
+
+@keyframes qbflow-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* 拖尾路径：沿曲线贴合，宽 3px，颜色通过实例独立的线性渐变由透明过渡到实色 */
+.qbflow-trail {
+  fill: none;
+  stroke-width: 3px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.qbflow-grad-start {
+  stop-color: var(--actor);
+  stop-opacity: 0;
+}
+
+.qbflow-grad-mid {
+  stop-color: var(--actor);
+  stop-opacity: 0.35;
+}
+
+.qbflow-grad-end {
+  stop-color: var(--actor);
+  stop-opacity: 1;
+}
+
+/* 光头与减少动效静态点：6px 直径实心圆点，浅色模式加 1.5px 白色描边 */
+.qbflow-head,
+.qbflow-static-dot {
+  fill: var(--actor);
+  stroke: #ffffff;
+  stroke-width: 1.5px;
+  pointer-events: none;
+}
+
+/* 深色模式：取消白描边，改为 6px 同色发光 */
+:root[data-theme='dark'] .qbflow-head,
+:root[data-theme='dark'] .qbflow-static-dot {
+  stroke: none;
+  filter: drop-shadow(0 0 6px var(--actor));
+}
+
+/* 减少动效模式下的静态实线：宽 2.5px，使用执行者色 */
+.qbflow-static-line {
+  fill: none;
+  stroke: var(--actor);
+  stroke-width: 2.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}

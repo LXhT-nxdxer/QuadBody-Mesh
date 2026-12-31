@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "default_preset": "gemini_dsh_pair",
+  "presets": {
+    "tribody_default": {
+      "name": "TriBody 默认协同预设",
+      "description": "保留原版三体/四体分工理念，作为可切换预设而非写死内核。若 Codex 处于额度禁用状态，工程执行按允许范围自动回退到可用成员。",
+      "preferred_controller": "gemini",
+      "roles": {
+        "gemini": "需求理解、方案规划、任务拆解、总协调与最终验收",
+        "codex": "复杂工程实现、核心编码与集成验证",
+        "dsh": "辅助实现、独立对抗审查、并行子任务与资料整理",
+        "claude": "关键视觉与交互审美定调（仅显式开启时参与）"
+      },
+      "default_members": ["gemini", "codex", "dsh"],
+      "fallback_executor_order": ["codex", "dsh", "gemini"],
+      "default_mode": "edit"
+    },
+    "gemini_dsh_pair": {
+      "name": "Gemini + DSH 双向对等协同",
+      "description": "当前主力预设：Gemini 与 DSH 互为对等节点，入口即初始主控且支持动态移交主控权，一方实现/规划、另一方独立审查或并行执行。",
+      "preferred_controller": "entry",
+      "roles": {
+        "gemini": "需求翻译、架构设计、关键实现与交叉验收",
+        "dsh": "独立实现、边界审查、并行子任务与自动化验证"
+      },
+      "default_members": ["gemini", "dsh"],
+      "fallback_executor_order": ["dsh", "gemini"],
+      "default_mode": "edit"
+    },
+    "autonomous": {
+      "name": "自主按需组队模式",
+      "description": "小事单兵完成不凑人数；中等以上或需要独立复核/并行改动的任务由主控按任务类型与已启用成员推荐协作团队。",
+      "preferred_controller": "entry",
+      "roles": {
+        "gemini": "规划协调、代码实现与结果验收",
+        "dsh": "独立审查、并行开发与资料处理",
+        "codex": "复杂工程开发（按本机启用状态与任务范围参与）",
+        "claude": "关键审美决策（仅在审美任务且显式授权时入选）"
+      },
+      "default_members": ["gemini", "dsh"],
+      "fallback_executor_order": ["dsh", "gemini", "codex"],
+      "default_mode": "edit"
+    },
+    "review_only": {
+      "name": "纯只读独立复核预设",
+      "description": "强制所有成员仅以 read-only 模式执行方案评审、代码审计与风险分析，严禁修改工作区文件。",
+      "preferred_controller": "entry",
+      "roles": {
+        "gemini": "架构一致性与验收标准核查",
+        "dsh": "并发边界、安全性与对抗测试复核",
+        "codex": "工程细节复核（仅启用时）"
+      },
+      "default_members": ["gemini", "dsh"],
+      "fallback_executor_order": ["dsh", "gemini"],
+      "default_mode": "read-only"
+    }
+  }
+}

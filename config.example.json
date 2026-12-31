@@ -1,0 +1,148 @@
+{
+  "version": 1,
+  "db_path": "mesh.sqlite3",
+  "limits": {
+    "max_call_depth": 2,
+    "max_rework": 2,
+    "default_timeout": 180,
+    "warn_running_seconds": 240,
+    "lease_ttl_seconds": 300,
+    "max_answer_bytes": 262144
+  },
+  "effort_policy": {
+    "require_user_approval_on_change": true,
+    "required_application_fields": [
+      "task_intensity",
+      "target_effort",
+      "reason"
+    ]
+  },
+  "heavy_collaboration_gate": {
+    "enabled": true,
+    "min_members": 3,
+    "require_brain_triage": true,
+    "require_entry_agent_confirmation": true
+  },
+  "quota_sources": {
+    "dsh_snapshots": "",
+    "dsh_ledger": ""
+  },
+  "agents": {
+    "gemini": {
+      "enabled": true,
+      "driver": "agy",
+      "binary": "",
+      "default_model": "gemini-4-neon-medium",
+      "default_effort": "medium",
+      "available_models": [
+        "gemini-4-hydrogen-low",
+        "gemini-4-hydrogen-medium",
+        "gemini-4-hydrogen-high",
+        "gemini-4-hydrogen-xhigh",
+        "gemini-4-carbon-low",
+        "gemini-4-carbon-medium",
+        "gemini-4-carbon-high",
+        "gemini-4-neon-low",
+        "gemini-4-neon-medium",
+        "gemini-4-neon-high",
+        "gemini-4-neon-xhigh",
+        "gemini-helium-low",
+        "gemini-helium-medium",
+        "gemini-helium-high",
+        "gemini-helium-xhigh",
+        "gemini-pro-orchestrator-neon",
+        "gemini-pro-orchestrator"
+      ],
+      "available_efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "capabilities": [
+        "requirement",
+        "planning",
+        "coordination",
+        "review",
+        "coding"
+      ]
+    },
+    "dsh": {
+      "enabled": true,
+      "driver": "dsh",
+      "node": "",
+      "fallback_node": "",
+      "entry": "",
+      "account_patch": "account.yml",
+      "default_model": "deepseek-flash",
+      "default_effort": "high",
+      "available_models": [
+        "deepseek-flash"
+      ],
+      "available_efforts": [
+        "off",
+        "low",
+        "high",
+        "max"
+      ],
+      "capabilities": [
+        "execution",
+        "review",
+        "parallel",
+        "research"
+      ]
+    },
+    "codex": {
+      "enabled": true,
+      "driver": "codex",
+      "binary": "",
+      "codex_home": "",
+      "default_model": "gpt-6.1-terra",
+      "default_effort": "medium",
+      "available_models": [
+        "gpt-6.1-terra",
+        "gpt-6.3-astra",
+        "gpt-6-astra",
+        "gpt-6.1-sol",
+        "gpt-reserve",
+        "gpt-6-luna"
+      ],
+      "available_efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "capabilities": [
+        "complex_engineering",
+        "coding",
+        "execution"
+      ]
+    },
+    "claude": {
+      "enabled": true,
+      "driver": "agy",
+      "binary": "",
+      "default_model": "claude-sonnet-5-5-medium",
+      "default_effort": "medium",
+      "available_models": [
+        "claude-sonnet-5-5-low",
+        "claude-sonnet-5-5-medium",
+        "claude-sonnet-5-5-high",
+        "claude-opus-5-5-low",
+        "claude-opus-5-5-medium",
+        "claude-opus-5-5-high"
+      ],
+      "available_efforts": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "capabilities": [
+        "aesthetic",
+        "ui_design"
+      ]
+    }
+  }
+}
