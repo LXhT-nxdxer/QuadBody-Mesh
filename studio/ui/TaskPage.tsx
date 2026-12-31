@@ -2425,6 +2425,7 @@ function FullTaskView(props: TaskProps) {
       members?: Member[];
       requestId?: string | number;
       decision?: ApprovalDecision;
+      analyst?: Id | null;
     },
     onSuccess?: () => void,
   ) => {
@@ -2496,7 +2497,7 @@ function FullTaskView(props: TaskProps) {
       if (props.reopenDraft) {
         props.reopenDraft(draft);
       } else {
-        navigate('compose');
+        props.navigate('compose');
       }
     });
   };

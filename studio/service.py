@@ -151,7 +151,7 @@ class Server(ThreadingHTTPServer):
             return dict(brief(self.runtime.snapshot(lib), self.origin + "/"), revision=version)
         if op == "capabilities":
             return dict(library=lib, simulated=lib == "demo",
-                        members=[capabilities.describe(name) for name in capabilities.MEMBERS])
+                        members=[capabilities.describe(name, getattr(self.runtime, "cfg", {}).get(lib)) for name in capabilities.MEMBERS])
         if op == "command":
             result = self.runtime.command(lib, fields["action"], fields["payload"],
                                           fields["requestId"], fields.get("expected"))
@@ -323,7 +323,7 @@ class Handler(BaseHTTPRequestHandler):
                 if url.path == "/api/capabilities":
                     # 返回当前接入能力，而不是把底层 CLI 的参数当作已验证能力。
                     return self._data(dict(library=lib, simulated=lib == "demo",
-                                           members=[capabilities.describe(name) for name in capabilities.MEMBERS]))
+                                           members=[capabilities.describe(name, getattr(s.runtime, "cfg", {}).get(lib)) for name in capabilities.MEMBERS]))
                 if url.path == "/api/events":
                     return self._notify(lib)
                 if url.path == "/tree":

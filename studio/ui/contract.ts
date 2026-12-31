@@ -1,5 +1,6 @@
 // 浏览器、侧栏和受控本机服务共用此协议。所有数值时间均为毫秒时间戳（elapsed 为秒）。
 export type Id='claude'|'gemini'|'codex'|'dsh';
+export type ClaudeSource='auto'|'claude-code'|'agy';
 export const ids:Id[]=['claude','gemini','codex','dsh'];
 export const names:Record<Id,string>={claude:'Claude',gemini:'Gemini',codex:'Codex',dsh:'DSH'};
 export type Library='demo'|'live';
@@ -24,6 +25,7 @@ export interface Member { id:Id; role:string; model:string; effort:string }
 export interface Agent extends Member {
   driver:string; enabled:boolean; available:boolean; status:string; reason:string;
   models:string[]; efforts:string[];
+  sources?:Record<ClaudeSource,Agent>;
 }
 export interface Draft {
   title:string;goal:string;criteria:string;workspace:string;mode:Mode;allow:string[];controller:Id;members:Member[];
@@ -50,12 +52,12 @@ export interface Item {
  id:string;actor:Id;title:string;state:string;round:number;model:string;effort:string;mode:Mode;result:string;error:string;
  files:string[];tokens:number|null;elapsed:number|null;deps:string[];prior?:string
 }
-export interface Task extends Draft {
+export interface Task extends Omit<Draft,"leaderMode"> {
  id:string;version:number;state:string;created:number;updated:number;items:Item[];canComplete:boolean;warning?:string;
  pendingApprovals?:PendingApproval[];pendingApprovalCount?:number;flow?:'legacy'|'leader_plan';leaderMode?:'request'|'assist'|'full'|null;
  analyst?:Id|null;analysis?:TaskAnalysis|null;
 }
-export type Preferences={agents:{id:Id;enabled:boolean;model:string;effort:string}[];theme:'light'|'dark'|'system';reduceMotion:boolean;library:Library;shareTitles?:boolean};
+export type Preferences={agents:{id:Id;enabled:boolean;model:string;effort:string}[];theme:'light'|'dark'|'system';reduceMotion:boolean;library:Library;shareTitles?:boolean;claudeSource?:ClaudeSource};
 export interface Quota {id:Id;label:string;source:string;value:string;remainingPercent:number|null;updated:number|null}
 export interface Snapshot {
  library:Library;agents:Agent[];tasks:Task[];prefs:Preferences;prefVersion:number;quota:Quota[];defaultWorkspace:string;

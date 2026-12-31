@@ -776,6 +776,8 @@ def find_sessions(
     """跨智能体（gemini / dsh / codex / all）零消耗只读检索历史对话（默认过滤内部子任务碎片）。"""
     target = (agent or "all").strip().lower()
     if target == "claude":
+        if config.get("agents", {}).get("claude", {}).get("driver") == "claude-code":
+            raise ValueError("暂不支持 Claude Code 历史检索")
         # Claude 经由 agy 运行，会话存储在 antigravity 库中
         target = "gemini"
     scan_limit = max(limit * 3, 20)
@@ -808,6 +810,8 @@ def fetch_session_context(
 ) -> dict:
     """只读提取指定历史对话的干净脱敏上下文（保留首轮意图 + 最近若干轮核心对话）。"""
     ag = agent.strip().lower()
+    if ag == "claude" and config.get("agents", {}).get("claude", {}).get("driver") == "claude-code":
+        raise ValueError("暂不支持 Claude Code 历史读取")
     if ag in ("gemini", "claude"):
         meta, turns = _extract_gemini_turns(session_id)
     elif ag == "codex":
@@ -882,6 +886,8 @@ def cleanup_ephemeral_session(config: dict, agent: str, session_id: str | None) 
     """无痕销毁本次内核新开的临时会话记录，确保项目完成/追问结束后不留任何痕迹。"""
     ag = (agent or "").strip().lower()
     sid = (session_id or "").strip()
+    if ag == "claude" and config.get("agents", {}).get("claude", {}).get("driver") == "claude-code":
+        return dict(agent=ag, session_id=sid, cleaned=False, reason="native_no_session_persistence")
     if ag == "codex":
         return {"agent": ag, "session_id": sid, "cleaned": True, "method": "native_ephemeral_flag"}
     if not sid:

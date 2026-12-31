@@ -320,7 +320,7 @@ def run_self_heal(config_path: Path, dry_run: bool = False, sync_skills: bool = 
 
     # 1. Gemini & Claude (agy.exe)
     for name in ("gemini", "claude"):
-        if not agents.get(name, {}).get("enabled"):
+        if not agents.get(name, {}).get("enabled") or agents[name].get("driver") == "claude-code":
             continue
         old_bin = agents[name].get("binary", "")
         found = discover_agy_binary(agents[name])

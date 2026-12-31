@@ -55,9 +55,12 @@ MEMBERS = tuple(_CAPABILITIES)
 LEADER_MODES = ('request', 'assist', 'full')
 
 
-def describe(member: str) -> dict:
+def describe(member: str, config=None) -> dict:
     """返回可序列化且无法反向修改内部声明的公开能力摘要，不泄露路径或账户。"""
     cap = _CAPABILITIES.get(member) if isinstance(member, str) else None
+    if member == "claude" and config and config.get("agents", {}).get("claude", {}).get("driver") == "claude-code":
+        cap = Capability("claude-code", ("read-only", "edit"), (), False, False, False,
+                         ("原生 CLI 通过工具列表和文件快照核查，非系统级隔离。",), ())
     if cap is None:
         raise CapabilityError('UNKNOWN_MEMBER', '未识别的智能体。')
     return {

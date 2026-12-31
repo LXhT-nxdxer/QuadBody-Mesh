@@ -26,7 +26,7 @@ import {
   Sliders,
   XCircle,
 } from 'lucide-react';
-import type { Agent, Id, Library, Preferences, Quota, StudioProps, Task } from './contract';
+import type { Agent, ClaudeSource, Id, Library, Preferences, Quota, StudioProps, Task } from './contract';
 import {
   counts,
   effortLabel,
@@ -236,16 +236,82 @@ function getAgentStatusMeta(agent?: Agent): {
   };
 }
 
+const CLAUDE_SOURCE_OPTIONS: { value: ClaudeSource; label: string }[] = [
+  { value: 'auto', label: '自动检测' },
+  { value: 'claude-code', label: 'Claude Code（原生）' },
+  { value: 'agy', label: 'Antigravity' },
+];
+
+function normalizeClaudeSource(src?: string): ClaudeSource {
+  if (src === 'claude-code' || src === 'agy' || src === 'auto') return src;
+  return 'auto';
+}
+
+function resolvePreviewAgent(
+  id: Id,
+  agent: Agent | undefined,
+  isLive: boolean,
+  claudeSource: ClaudeSource,
+): Agent | undefined {
+  if (id !== 'claude' || !isLive || !agent) return agent;
+  return agent.sources?.[claudeSource] || agent;
+}
+
+function formatClaudeDriver(driver?: string): string | null {
+  const norm = (driver || '').trim().toLowerCase();
+  if (norm === 'claude-code' || norm === 'claude') return 'Claude Code（原生）';
+  if (norm === 'agy' || norm === 'antigravity') return 'Antigravity';
+  return null;
+}
+
+function syncAgentConfig(
+  agent: Agent | undefined,
+  rawModel: string,
+  rawEffort: string,
+): { model: string; effort: string } {
+  if (!agent || agent.models.length === 0) {
+    return { model: rawModel, effort: rawEffort };
+  }
+  const validFams = families(agent);
+  const preferredModel = rawModel || agent.model || '';
+  const fam = preferredModel ? modelFamily(agent, preferredModel) : '';
+  if (fam && validFams.includes(fam)) {
+    return pickConfig(agent, fam, rawEffort || agent.effort);
+  }
+  const fallbackFam = agent.model ? modelFamily(agent, agent.model) : validFams[0] || '';
+  if (fallbackFam && validFams.includes(fallbackFam)) {
+    return pickConfig(agent, fallbackFam, agent.effort);
+  }
+  if (validFams[0]) {
+    return pickConfig(agent, validFams[0], agent.effort);
+  }
+  return { model: rawModel, effort: rawEffort };
+}
+
 /** 依据当前快照构造偏好表单初始状态（仅在挂载或用户手动重置时调用） */
-function createInitialPrefs(prefs: Preferences, agents: Agent[]): Preferences {
+function createInitialPrefs(prefs: Preferences, agents: Agent[], isLive: boolean): Preferences {
   const agentMap = new Map(agents.map((a) => [a.id, a]));
   const prefMap = new Map(prefs.agents.map((a) => [a.id, a]));
+  const claudeSource: ClaudeSource | undefined = isLive
+    ? normalizeClaudeSource(prefs.claudeSource)
+    : prefs.claudeSource;
+  const resolvedClaudeSource = normalizeClaudeSource(claudeSource);
   return {
     agents: ids.map((id) => {
       const saved = prefMap.get(id);
-      const live = agentMap.get(id);
+      const live = resolvePreviewAgent(id, agentMap.get(id), isLive, resolvedClaudeSource);
       const rawModel = saved?.model || live?.model || '';
       const rawEffort = saved?.effort || live?.effort || '';
+      if (isLive && id === 'claude') {
+        const synced = syncAgentConfig(live, rawModel, rawEffort);
+        const enabled = Boolean(live?.available) && (saved ? saved.enabled : Boolean(live?.enabled));
+        return {
+          id,
+          enabled,
+          model: synced.model,
+          effort: synced.effort,
+        };
+      }
       if (live && live.models.length > 0 && rawModel) {
         const fam = modelFamily(live, rawModel);
         const validFams = families(live);
@@ -270,6 +336,7 @@ function createInitialPrefs(prefs: Preferences, agents: Agent[]): Preferences {
     reduceMotion: prefs.reduceMotion,
     library: prefs.library,
     shareTitles: Boolean(prefs.shareTitles),
+    ...(claudeSource !== undefined ? { claudeSource } : {}),
   };
 }
 
@@ -278,15 +345,22 @@ function createInitialPrefs(prefs: Preferences, agents: Agent[]): Preferences {
    ================================================================ */
 export function PreferencesPanel(props: StudioProps) {
   const { data, busy, online, savePreferences, navigate } = props;
+  const isLive = data.library === 'live';
 
   // 仅挂载时初始化，后台轮询不覆盖未保存编辑
-  const [form, setForm] = useState<Preferences>(() => createInitialPrefs(data.prefs, data.agents));
+  const [form, setForm] = useState<Preferences>(() =>
+    createInitialPrefs(data.prefs, data.agents, data.library === 'live'),
+  );
   const [baseVersion, setBaseVersion] = useState<number>(data.prefVersion);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const agentMap = useMemo(() => new Map(data.agents.map((a) => [a.id, a])), [data.agents]);
+  const currentClaudeSource = normalizeClaudeSource(form.claudeSource);
   const hasRemoteUpdate = dirty && data.prefVersion !== baseVersion;
+
+  const getPreviewAgent = (id: Id, claudeSource: ClaudeSource = currentClaudeSource) =>
+    resolvePreviewAgent(id, agentMap.get(id), isLive, claudeSource);
 
   const markDirty = () => {
     if (!dirty) {
@@ -299,15 +373,42 @@ export function PreferencesPanel(props: StudioProps) {
     id: Id,
     patch: Partial<{ enabled: boolean; model: string; effort: string }>,
   ) => {
+    const preview = getPreviewAgent(id);
+    const safePatch =
+      isLive && id === 'claude' && !preview?.available && patch.enabled
+        ? { ...patch, enabled: false }
+        : patch;
     setForm((prev) => ({
       ...prev,
-      agents: prev.agents.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+      agents: prev.agents.map((item) => (item.id === id ? { ...item, ...safePatch } : item)),
+    }));
+    markDirty();
+  };
+
+  const handleClaudeSourceChange = (nextSource: ClaudeSource) => {
+    const nextAgent = getPreviewAgent('claude', nextSource);
+    const synced = nextAgent
+      ? syncAgentConfig(nextAgent, nextAgent.model, nextAgent.effort)
+      : { model: '', effort: '' };
+    setForm((prev) => ({
+      ...prev,
+      claudeSource: nextSource,
+      agents: prev.agents.map((item) =>
+        item.id === 'claude'
+          ? {
+              ...item,
+              enabled: nextAgent?.available ? item.enabled : false,
+              model: synced.model,
+              effort: synced.effort,
+            }
+          : item,
+      ),
     }));
     markDirty();
   };
 
   const handleFamilyChange = (id: Id, nextFamily: string) => {
-    const agent = agentMap.get(id);
+    const agent = getPreviewAgent(id);
     const current = form.agents.find((a) => a.id === id);
     if (agent && agent.models.length > 0 && nextFamily) {
       const picked = pickConfig(agent, nextFamily, current?.effort || agent.effort);
@@ -318,7 +419,7 @@ export function PreferencesPanel(props: StudioProps) {
   };
 
   const handleEffortChange = (id: Id, nextEffort: string) => {
-    const agent = agentMap.get(id);
+    const agent = getPreviewAgent(id);
     const current = form.agents.find((a) => a.id === id);
     if (agent && agent.models.length > 0 && current?.model) {
       const currentFam = modelFamily(agent, current.model);
@@ -332,7 +433,7 @@ export function PreferencesPanel(props: StudioProps) {
   };
 
   const handleResetToSaved = () => {
-    setForm(createInitialPrefs(data.prefs, data.agents));
+    setForm(createInitialPrefs(data.prefs, data.agents, isLive));
     setBaseVersion(data.prefVersion);
     setDirty(false);
   };
@@ -342,11 +443,16 @@ export function PreferencesPanel(props: StudioProps) {
     if (saving || busy) return;
     setSaving(true);
     try {
+      const claudeSource: ClaudeSource | undefined = isLive
+        ? normalizeClaudeSource(form.claudeSource)
+        : form.claudeSource;
+      const resolvedClaudeSource = normalizeClaudeSource(claudeSource);
       const payload: Preferences = {
         theme: form.theme,
         reduceMotion: form.reduceMotion,
         library: form.library,
         shareTitles: Boolean(form.shareTitles),
+        ...(claudeSource !== undefined ? { claudeSource } : {}),
         agents: ids.map((id) => {
           const entry = form.agents.find((a) => a.id === id) || {
             id,
@@ -354,17 +460,23 @@ export function PreferencesPanel(props: StudioProps) {
             model: '',
             effort: '',
           };
-          const agent = agentMap.get(id);
+          const agent = resolvePreviewAgent(id, agentMap.get(id), isLive, resolvedClaudeSource);
+          const enabled =
+            isLive && id === 'claude' && !agent?.available ? false : entry.enabled;
+          if (isLive && id === 'claude') {
+            const synced = syncAgentConfig(agent, entry.model, entry.effort);
+            return { id, enabled, model: synced.model, effort: synced.effort };
+          }
           if (agent && agent.models.length > 0 && entry.model) {
             const fam = modelFamily(agent, entry.model);
             if (families(agent).includes(fam)) {
               const picked = pickConfig(agent, fam, entry.effort);
-              return { id, enabled: entry.enabled, model: picked.model, effort: picked.effort };
+              return { id, enabled, model: picked.model, effort: picked.effort };
             }
           }
           return {
             id,
-            enabled: entry.enabled,
+            enabled,
             model: entry.model,
             effort: entry.effort,
           };
@@ -380,7 +492,12 @@ export function PreferencesPanel(props: StudioProps) {
     }
   };
 
-  const enabledCount = form.agents.filter((a) => a.enabled).length;
+  const enabledCount = form.agents.filter((a) => {
+    if (isLive && a.id === 'claude') {
+      return Boolean(getPreviewAgent('claude')?.available) && a.enabled;
+    }
+    return a.enabled;
+  }).length;
 
   return (
     <div className="qbp-page">
@@ -451,14 +568,18 @@ export function PreferencesPanel(props: StudioProps) {
 
           <div className="qbp-agent-grid">
             {ids.map((id) => {
-              const agent = agentMap.get(id);
+              const agent = getPreviewAgent(id);
               const entry = form.agents.find((a) => a.id === id) || {
                 id,
                 enabled: false,
                 model: '',
                 effort: '',
               };
+              const isLiveClaude = isLive && id === 'claude';
               const available = Boolean(agent?.available);
+              const blockEnable = isLiveClaude && !available;
+              const effectiveEnabled = blockEnable ? false : entry.enabled;
+              const detectedDriverLabel = isLiveClaude && available ? formatClaudeDriver(agent?.driver) : null;
               const statusMeta = getAgentStatusMeta(agent);
               const rawFamilies = agent ? families(agent) : [];
               const currentFamily =
@@ -499,24 +620,67 @@ export function PreferencesPanel(props: StudioProps) {
                       </span>
                     </div>
 
-                    <label className="qbp-switch-label">
+                    <label
+                      className={`qbp-switch-label ${blockEnable ? 'qbp-switch-label--disabled' : ''}`}
+                    >
                       <input
                         type="checkbox"
                         className="qbp-switch-input"
-                        checked={entry.enabled}
+                        checked={effectiveEnabled}
+                        disabled={blockEnable}
                         onChange={(e) => updateAgent(id, { enabled: e.target.checked })}
                       />
-                      <span>{entry.enabled ? '已启用' : '未启用'}</span>
+                      <span>
+                        {blockEnable ? '不可启用' : effectiveEnabled ? '已启用' : '未启用'}
+                      </span>
                     </label>
                   </div>
 
                   <p className="qbp-agent-reason">
                     {agent?.reason
                       ? agent.reason
-                      : available
-                        ? '本机环境已就绪，可参与协作任务。'
-                        : '当前环境不可用，已置灰显示。'}
+                      : isLiveClaude
+                        ? available
+                          ? '已检测到该入口，可启用参与协作。'
+                          : '所选入口当前不可用，已禁止启用；可切换其他入口。'
+                        : available
+                          ? '本机环境已就绪，可参与协作任务。'
+                          : '当前环境不可用，已置灰显示。'}
                   </p>
+
+                  {isLiveClaude && agentMap.get('claude')?.sources && (
+                    <div className="qbp-field">
+                      <div className="qbp-label-row">
+                        <label className="qbp-label" htmlFor="qbp-claude-source">
+                          调用入口
+                        </label>
+                        {currentClaudeSource === 'auto' && (
+                          <span className="qbp-source-meta">
+                            实际驱动：{detectedDriverLabel || '未检测到'}
+                          </span>
+                        )}
+                      </div>
+                      <select
+                        id="qbp-claude-source"
+                        className="qbp-select"
+                        value={currentClaudeSource}
+                        onChange={(e) =>
+                          handleClaudeSourceChange(normalizeClaudeSource(e.target.value))
+                        }
+                      >
+                        {CLAUDE_SOURCE_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                      {!available && (
+                        <span className="qbp-source-warn">
+                          所选入口不可用，已禁止启用；可随时改回其他入口。
+                        </span>
+                      )}
+                    </div>
+                  )}
 
                   <div className="qbp-field-row">
                     <div className="qbp-field">

@@ -63,9 +63,15 @@ class BudgetWatchTests(unittest.TestCase):
             watch.advance(state, self.write(4, 52), self.now.timestamp())
         with self.assertRaises(watch.BudgetUnavailable):
             watch.advance(state, self.write(2, 49), self.now.timestamp())
-        os.utime(self.ledger, (self.now.timestamp()-91, self.now.timestamp()-91))
-        with self.assertRaises(watch.BudgetUnavailable):
-            watch.read_ledger(self.ledger, self.now.timestamp())
+        # 显式短窗口与默认窗口分别核验，不能将 91 秒误当成超过默认的 600 秒。
+        for limit, options in ((90, {"max_age": 90}), (600, {})):
+            with self.subTest(limit=limit):
+                stamp = self.now.timestamp() - limit
+                os.utime(self.ledger, (stamp, stamp))
+                watch.read_ledger(self.ledger, self.now.timestamp(), **options)
+                os.utime(self.ledger, (stamp - 1, stamp - 1))
+                with self.assertRaises(watch.BudgetUnavailable):
+                    watch.read_ledger(self.ledger, self.now.timestamp(), **options)
 
     def test_missing_history_fails(self):
         state = watch.begin(self.write(5), self.now.timestamp())

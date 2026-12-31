@@ -42,7 +42,7 @@ function Console({channel}:{channel:Channel}){
    serial.current++; loading.current=null;
    savedDraft.current=undefined;
    version.current=undefined;
-   setData(undefined);setOnline(false);
+   setData(undefined);setCapabilities(undefined);setOnline(false);
   }
   if(next.route==='preferences'&&route.current?.route!=='preferences')version.current=undefined;
   if(next.draft)savedDraft.current=next.draft;
@@ -93,15 +93,18 @@ function Console({channel}:{channel:Channel}){
  useEffect(()=>{
   if(!library)return;
   void refresh();
-  let alive=true;
-  if(channel.capabilities){
-   channel.capabilities(library).then(caps=>{if(alive)setCapabilities(caps)}).catch(()=>{});
-  }else{
-   setCapabilities(undefined);
-  }
   const stop=channel.watch(library,()=>void refresh());
-  return ()=>{alive=false;stop()};
+  return ()=>stop();
  },[channel,library,refresh]);
+ useEffect(()=>{
+  if(!library||!channel.capabilities){
+   setCapabilities(undefined);
+   return;
+  }
+  let alive=true;
+  channel.capabilities(library).then(caps=>{if(alive)setCapabilities(caps)}).catch(()=>{});
+  return ()=>{alive=false};
+ },[channel,library,data?.prefVersion]);
  useEffect(()=>{
   if(!notice)return;
   const timer=window.setTimeout(()=>setNotice(''),6400);

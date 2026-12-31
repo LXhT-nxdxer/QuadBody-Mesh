@@ -150,7 +150,7 @@ def quota_data(cfg, folder):
     """只取手动查询的数值与来源，不向前端回传 CLI 原文、账户或路径。"""
     items = []
     enabled = {k for k, v in cfg["agents"].items() if v.get("enabled")}
-    agy = next((n for n in ("gemini", "claude") if n in enabled), None)
+    agy = next((n for n in ("gemini", "claude") if n in enabled and cfg["agents"][n].get("driver") == "agy"), None)
     if agy:
         try:
             result = adapters.create_adapter(agy, cfg, folder).check_quota()
@@ -163,6 +163,8 @@ def quota_data(cfg, folder):
                 if not re.fullmatch(r"[\w .()/+-]{1,64}", name):
                     continue
                 agent = "claude" if "claude" in name.lower() else "gemini"
+                if agent == "claude" and cfg["agents"].get(agent, {}).get("driver") == "claude-code":
+                    continue
                 # 未单独归属的桶保留官方名称，不给每个成员重复计算额度。
                 for bucket in group.get("buckets", []):
                     window = str(bucket.get("window") or bucket.get("id") or "")
@@ -210,21 +212,77 @@ class Runtime:
         self.paths = {"live": live_db, "demo": self.home / "demo.sqlite3"}
         require(self.paths["live"] != self.paths["demo"], "CONFLICT", "本机库与演练库必须分离。")
         self.catalog = {k: catalog(c, folders[k], k == "demo") for k, c in self.cfg.items()}
+        # 两套驱动分开探测；只向网页返回目录摘要，不暴露本机路径。
+        self._claude_profiles = {}
+        self._claude_choices = {}
+        original = live_cfg.get("agents", {}).get("claude", {})
+        preferred = original.get("driver")
+        self._source_default = preferred if real.is_file() else "auto"
+        if preferred in ("agy", "claude-code"):
+            profiles = {
+                "agy": demo_cfg["agents"].get("claude", {}),
+                "claude-code": dict(driver="claude-code", binary="", default_model="sonnet",
+                                    available_models=["sonnet", "opus"], default_effort="medium",
+                                    available_efforts=["low", "medium", "high"]),
+            }
+            profiles[preferred] = original
+            for driver, profile in profiles.items():
+                if profile.get("driver") != driver:
+                    continue
+                candidate = dict(profile, enabled=original.get("enabled", False))
+                if "capabilities" in original:
+                    candidate["capabilities"] = original["capabilities"]
+                self._claude_profiles[driver] = candidate
+                if driver == preferred:
+                    entry = self.catalog["live"]["claude"]
+                else:
+                    entry = catalog({"agents": {"claude": candidate}}, self.live_folder, False)["claude"]
+                self._claude_choices[driver] = dict(entry, enabled=False)
+            # 两者均可用时保留既有入口；不要在一次调用失败后切到另一账户重试。
+            auto = next((d for d in (preferred, "claude-code", "agy")
+                         if self._claude_choices.get(d, {}).get("available")), preferred)
+            self._claude_choices["auto"] = self._claude_choices[auto]
         self._load()
         self.quota = []
         self.engines = {k: engine(self.paths[k], self.effective(k), folders[k],
                                   state_dir=self.home, demo=k == "demo") for k in LIBS}
         self._seed()
 
+    def _claude_catalog(self, source):
+        require(isinstance(source, str) and source in self._claude_choices,
+                "INVALID_DRIVER", "请选择有效的 Claude 接入方式。")
+        entry = dict(self._claude_choices[source], sources=self._claude_choices)
+        return {**self.catalog["live"], "claude": entry}
+
+    def _apply_source(self, source, agents):
+        self.claude_source = source
+        self.catalog["live"] = agents
+        driver = agents["claude"]["driver"]
+        self.cfg["live"]["agents"]["claude"] = self._claude_profiles[driver]
+
     def _load(self):
         data = json.loads(self.prefs_file.read_text("utf8")) if self.prefs_file.exists() else {}
         require(isinstance(data, dict))
+        self.claude_source = None
+        invalid_source = False
+        if self._claude_choices:
+            source = data.get("claudeSource", self._source_default)
+            invalid_source = not isinstance(source, str) or source not in self._claude_choices
+            if invalid_source:
+                source = self._source_default
+            self._apply_source(source, self._claude_catalog(source))
         self.version = int(data.get("version", 0))
         self.common = dict(theme=data.get("theme", "system"), library=data.get("library", "demo"),
                            reduceMotion=data.get("reduceMotion", False), shareTitles=data.get("shareTitles") is True)
         require(self.common["library"] in LIBS and self.common["theme"] in ("system", "light", "dark"))
         self.setup = {"demo": True, "live": data.get("setup") is True}
         self.settings = {k: _prefs(data.get(k, []), self.catalog[k], first=k not in data) for k in LIBS}
+
+        if invalid_source:
+            # 未知旧入口只用于恢复界面，不自动启用可计费调用。
+            for member in self.settings["live"]:
+                if member["id"] == "claude":
+                    member["enabled"] = False
 
     def _seed(self):
         actors = [dict(id=a, role=m["role"], model=m["model"], effort=m["effort"])
@@ -254,7 +312,10 @@ class Runtime:
             item["available"] = self.catalog[lib][name]["available"]
             item["enabled"] = bool(item["available"] and a["enabled"] and self.setup[lib])
             item["available_models"] = self.catalog[lib][name]["models"]
-            # 保持驱动原始默认值；DSH 用它来判断是否需要临时参数。
+            # 分析阶段读取运行时默认值，不应在选定 Opus 后仍按 Sonnet 计费调用。
+            if lib == "live" and name == "claude" and item["enabled"]:
+                item.update(default_model=a["model"], default_effort=a["effort"])
+            # 其他驱动保持原始默认值；DSH 用它来判断是否需要临时参数。
         return cfg
 
     def snapshot(self, lib):
@@ -265,7 +326,8 @@ class Runtime:
                 for task in tasks:
                     task["workspace"] = "演练项目（隔离）"
             return dict(library=lib, tasks=tasks, agents=[{**self.catalog[lib][o["id"]], **o} for o in opts],
-                        setup=self.setup[lib], prefs={**self.common, "agents": opts},
+                        setup=self.setup[lib], prefs={**self.common, "agents": opts,
+                            **({"claudeSource": self.claude_source} if lib == "live" and self.claude_source else {})},
                         prefVersion=self.version, quota=self.quota if lib == "live" else [],
                         defaultWorkspace="演练项目（隔离）" if lib == "demo" else "",
                         legacyCount=max(0, _library_count(self.paths[lib]) - len(tasks)))
@@ -276,14 +338,24 @@ class Runtime:
                     "偏好已在另一窗口更新。请重新打开设置后核对。")
             require(isinstance(data, dict) and data.get("theme") in ("system", "light", "dark")
                     and data.get("library") in LIBS and type(data.get("reduceMotion")) is bool)
-            opts = _prefs(data.get("agents"), self.catalog[lib], strict=True)
+            agents = self.catalog[lib]
+            source = self.claude_source
+            if lib == "live" and self._claude_choices:
+                source = data.get("claudeSource", source)
+                agents = self._claude_catalog(source)
+                if agents["claude"]["driver"] != self.catalog[lib]["claude"]["driver"]:
+                    require(not self.engines[lib].busy(), "BUSY", "请等当前任务结束后再切换 Claude 入口。")
+            opts = _prefs(data.get("agents"), agents, strict=True)
             settings = {**self.settings, lib: opts}
             common = {k: data[k] for k in ("library", "theme", "reduceMotion")}
             require(type(data.get("shareTitles", False)) is bool)
             common["shareTitles"] = data.get("shareTitles", False)
             setup = {**self.setup, lib: True}
             version = self.version + 1
-            save_json(self.prefs_file, dict(**settings, **common, setup=setup["live"], version=version))
+            save_json(self.prefs_file, dict(**settings, **common, setup=setup["live"], version=version,
+                                            claudeSource=source))
+            if lib == "live" and self._claude_choices:
+                self._apply_source(source, agents)
             self.common, self.version, self.settings, self.setup = common, version, settings, setup
             self.engines[lib].update_config(self.effective(lib))
             if lib == "live":

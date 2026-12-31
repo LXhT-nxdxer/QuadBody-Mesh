@@ -550,6 +550,8 @@ class Engine:
             _require(not meta["approved"] and m["state"] == "PAUSED" and not items,
                      "INVALID_STATE", "仅待确认方案可运行需求解析与首脑初判。")
             _require(mid not in self._analyzing, "WORK_PENDING", "需求解析与首脑初判正在进行中，请稍候。")
+            # 切换入口后不能拿旧方案的模型在新入口启动付费分析。
+            self._members(plan["members"])
             if "analyst" in payload:
                 raw_analyst = payload.get("analyst")
                 if raw_analyst is None or raw_analyst == "":

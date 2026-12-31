@@ -1011,8 +1011,94 @@ class CodexAdapter(BaseAdapter):
         )
 
 
+class ClaudeCodeAdapter(BaseAdapter):
+    """原生 Claude Code CLI，每次任务使用独立的非交互调用。"""
+    driver_name = "claude-code"
+
+    def _binary(self):
+        import shutil
+        explicit = self.cfg.get("binary")
+        exe = "claude.exe" if os.name == "nt" else "claude"
+        if explicit:
+            path = Path(explicit)
+        else:
+            dirs = [d for d in os.get_exec_path() if Path(d).is_absolute()]
+            path = Path(shutil.which(exe, path=os.pathsep.join(dirs)) or Path.home()/".local"/"bin"/exe)
+        if not path.is_absolute() or not path.is_file() or not os.access(path, os.X_OK) or (
+                os.name == "nt" and path.suffix.lower() != ".exe"):
+            raise AdapterError("CLAUDE_NOT_FOUND", "请安装 Claude Code 或指定原生可执行文件绝对路径。")
+        return path
+
+    def health(self):
+        info = super().health()
+        try:
+            info.update(binary=str(self._binary()), binary_exists=True)
+        except AdapterError as exc:
+            info.update(binary_exists=False, error=exc.message)
+        return info
+
+    def invoke(self, req):
+        self.ensure_enabled()
+        injected = check_call_guard(req.caller, req.target, max_call_depth=self.limits.get("max_call_depth", 2),
+                                    is_handoff=req.is_handoff)
+        if (req.mode not in ("read-only", "edit") or self.limits.get("studio_worker_full_access", False) is not False
+                or (req.mode == "edit" and not req.allow_paths) or req.session_id):
+            raise AdapterError("INVALID_PERMISSION", "原生 Claude 仅支持独立只读或指定文件的编辑任务。")
+        model = req.model or self.cfg.get("default_model", "sonnet")
+        effort = req.effort or self.cfg.get("default_effort", "medium")
+        if model not in ("sonnet", "opus") or effort not in ("low", "medium", "high"):
+            raise AdapterError("INVALID_MODEL", "请核对 Claude Code 模型和强度，不能使用 agy 的模型编号。")
+        edit = req.mode == "edit"
+        # 限制工作区配置和工具来源；不能核对快照的目录、文件在调用前直接禁止编辑。
+        deny = [f"Edit(**/{name}/**)" for name in sorted(SNAPSHOT_SKIP_DIRS)]
+        deny.extend(f"Edit(**/*{suffix})" for suffix in SNAPSHOT_SKIP_SUFFIXES)
+        settings = json.dumps({"permissions": {"deny": deny}}, separators=(",", ":"))
+        cmd = [str(self._binary()), "-p", "--output-format", "json", "--no-session-persistence",
+               "--restricted", "--strict-mcp-config", "--disable-slash-commands", "--settings", settings,
+               "--model", model, "--effort", effort, "--permission-mode", "acceptEdits" if edit else "dontAsk",
+               "--tools", "Read,Glob,Grep,Edit,Write" if edit else "Read,Glob,Grep",
+               "--disallowedTools", "mcp__*"]
+        prompt = compose_worker_prompt(req).encode("utf-8")
+        before = snapshot_workspace(req.workspace)
+        start = time.monotonic()
+        proc = subprocess.Popen(cmd, cwd=str(req.workspace), env=build_base_env(injected, req.extra_env),
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                creationflags=NO_WINDOW_FLAGS)
+        error, answer, usage = None, "", None
+        try:
+            raw, _ = proc.communicate(prompt, timeout=req.timeout)
+            result = json.loads(raw) if not proc.returncode else None
+            if (not isinstance(result, dict) or result.get("type") != "result" or
+                    result.get("subtype") != "success" or result.get("is_error") is not False or
+                    not isinstance(result.get("result"), str) or not result["result"].strip()):
+                error = "CLAUDE_FAILED"
+            elif result.get("permission_denials", []):
+                error = "CLAUDE_PERMISSION_DENIED"
+            else:
+                answer = result["result"]
+                data = result.get("usage")
+                if isinstance(data, dict):
+                    usage = {k: data[k] for k in ("input_tokens", "output_tokens")
+                             if type(data.get(k)) is int and data[k] >= 0} or None
+        except subprocess.TimeoutExpired:
+            stop_process_tree(proc)
+            error = "TIMEOUT"
+        except ValueError:
+            error = "INVALID_RESPONSE"
+        after = snapshot_workspace(req.workspace)
+        changed, outside = diff_snapshots(before, after, req.mode, req.allow_paths)
+        if outside:
+            error = "OUTSIDE_FILES_CHANGED"
+        return InvokeResult(not error, answer, proc.returncode or (1 if error else 0), uuid.uuid4().hex,
+                            time.monotonic()-start, usage=usage, changed_files=changed, outside_files=outside,
+                            changed_hashes={p: after.get(p, "DELETED") for p in changed}, error_code=error,
+                            error_detail=("Claude Code 有工具调用被拒绝，请核查任务和文件变化。" if error == "CLAUDE_PERMISSION_DENIED" else
+                                          "Claude Code 未正常完成，请核对登录、权限和文件变化。" if error else None))
+
+
 ADAPTER_REGISTRY: dict[str, type[BaseAdapter]] = {
     "agy": AgyAdapter,
+    "claude-code": ClaudeCodeAdapter,
     "dsh": DshAdapter,
     "codex": CodexAdapter,
 }
